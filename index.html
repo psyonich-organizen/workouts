@@ -114,6 +114,9 @@
   }
   .set.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
   .set:active { transform: scale(.95); }
+  .set:disabled, .check-row:disabled .box { opacity: .4; }
+  .set:disabled:active { transform: none; }
+  .check-row:disabled { cursor: default; }
   .more {
     flex: none; width: 44px; height: 48px; border: 0; background: none; color: var(--muted);
     font-size: 1.3rem; letter-spacing: 1px; margin-top: 2px;
@@ -729,13 +732,14 @@ function loginView() {
 
 function exerciseRow(it) {
   const n = it.sets, d = setsDone(it), all = d === n;
+  const future = it.date > todayDS();   // future days can't be checked off (already-checked sets can still be unchecked)
   const changed = it.kind !== 'extra' && n !== it.planned_sets;
   const info = [it.details ? esc(it.details) : '', n > 1 || changed ? setsLabel(n) : '']
     .filter(Boolean).join(' · ') + (changed ? ` <span class="changed">(planned ${it.planned_sets})</span>` : '');
   const more = `<button type="button" class="more" data-action="day-menu" data-id="${it.id}" aria-label="Change ${esc(it.name)} for this day">⋯</button>`;
   if (n === 1) {
     return `<li class="ex ${all ? 'done' : ''}">
-      <button type="button" class="check-row" data-action="toggle-set" data-id="${it.id}" data-set="1" aria-pressed="${all}">
+      <button type="button" class="check-row" data-action="toggle-set" data-id="${it.id}" data-set="1" aria-pressed="${all}" ${future && !all ? 'disabled' : ''}>
         <span class="box"></span>
         <span class="txt"><span class="name">${esc(it.name)}</span>${info ? `<span class="details">${info}</span>` : ''}</span>
       </button>${more}</li>`;
@@ -743,7 +747,7 @@ function exerciseRow(it) {
   let chips = '';
   for (let s = 1; s <= n; s++) {
     const on = !it.virtual && state.done.has(doneKey(it.id, s));
-    chips += `<button type="button" class="set ${on ? 'on' : ''}" data-action="toggle-set" data-id="${it.id}" data-set="${s}" aria-pressed="${on}" aria-label="${esc(it.name)} set ${s}">${s}</button>`;
+    chips += `<button type="button" class="set ${on ? 'on' : ''}" data-action="toggle-set" data-id="${it.id}" data-set="${s}" aria-pressed="${on}" aria-label="${esc(it.name)} set ${s}" ${future && !on ? 'disabled' : ''}>${s}</button>`;
   }
   return `<li class="ex ${all ? 'done' : ''}">
     <div class="ex-main">
@@ -780,6 +784,7 @@ function dayView() {
     ${ds !== today ? '<div class="center"><button type="button" class="link-btn" data-action="go-today">Back to today</button></div>' : ''}
     ${!ready ? '<div class="empty">Loading…</div>' : `
     ${total ? `<div class="progress" aria-label="${done} of ${total} sets done"><span style="width:${Math.round(done / total * 100)}%"></span></div>` : ''}
+    ${total && ds > today ? `<p class="hint center" style="margin:-6px 0 14px">Check-offs open on ${fmt(ds, { weekday: 'long', month: 'short', day: 'numeric' })}.</p>` : ''}
     ${cards || `<div class="empty"><div class="big">Rest day</div>Nothing scheduled.
       <div class="actions">
         <button type="button" class="btn" data-action="new-entry">Add an exercise</button>
@@ -1119,6 +1124,8 @@ async function saveEditor() {
 function toggleSet(itemId, setNo) {
   const item = findItem(itemId);
   if (!item) return;
+  const isOn = !item.virtual && state.done.has(doneKey(item.id, setNo));
+  if (item.date > todayDS() && !isOn) return toast('You can’t check off a future day yet.');
   const entry = materialize(item);
   const k = doneKey(entry.id, setNo), was = state.done.has(k);
   was ? state.done.delete(k) : state.done.add(k);
