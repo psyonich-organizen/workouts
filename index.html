@@ -142,29 +142,8 @@
   .btn:disabled { opacity: .6; }
   .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
 
-  /* Calendar */
-  .cal { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px; }
-  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+  /* Calendar (month overview) */
   .cal-dow { text-align: center; font-size: .75rem; color: var(--muted); font-weight: 600; padding: 4px 0 6px; }
-  .cal-day {
-    aspect-ratio: 1 / 1.05; border: 0; background: none; border-radius: 10px;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    font-size: .95rem;
-  }
-  .cal-day.other { color: var(--muted); opacity: .45; }
-  .cal-day.today .num { background: var(--accent); color: var(--accent-text); }
-  .cal-day.selected { background: var(--surface-2); }
-  .cal-day .num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; }
-  .st-done .dot { background: var(--accent); }
-  .st-partial .dot { background: var(--warn); }
-  .st-missed .dot { background: var(--miss); opacity: .8; }
-  .st-planned .dot { border: 1.5px solid var(--muted); }
-  .st-none .dot { visibility: hidden; }
-  .legend { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; color: var(--muted); font-size: .8rem; margin-top: 12px; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-
-  /* Plan (month overview) */
   .plan-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
   .plan-grid .cal-dow { padding-bottom: 4px; }
   .plan-day {
@@ -214,7 +193,7 @@
     background: var(--surface); border-top: 1px solid var(--line);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .tabs-inner { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); }
+  .tabs-inner { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); }
   .tab { border: 0; background: none; padding: 9px 0 10px; color: var(--muted); font-size: .78rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 3px; }
   .tab svg { width: 24px; height: 24px; }
   .tab.active { color: var(--accent); }
@@ -423,13 +402,6 @@ function dayCounts(ds) {
   for (const it of dayItems(ds)) if (!it.removed) { total += it.sets; done += setsDone(it); }
   return { total, done };
 }
-function dayStatus(ds) {
-  const { total, done } = dayCounts(ds);
-  if (!total) return 'none';
-  if (done === total) return 'done';
-  if (done > 0) return 'partial';
-  return ds < todayDS() ? 'missed' : 'planned';
-}
 function dayGroups(items) {
   const order = id => { const i = state.plans.findIndex(p => p.id === id); return i < 0 ? 1e9 : i; };
   const workouts = new Map(), singles = [];
@@ -626,7 +598,7 @@ async function resync() {
   await ensureAround(isMonthView() ? state.month : monthOf(state.date));
   render();
 }
-const isMonthView = () => state.view === 'calendar' || state.view === 'plan';
+const isMonthView = () => state.view === 'calendar';
 
 /* Writes to the day log go through a queue so they reach the server in order
    (e.g. a day's entries are created before a set on them is checked off). */
@@ -696,20 +668,19 @@ const app = document.getElementById('app');
 const ICONS = {
   day: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
-  plan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
   plans: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
 };
 
 function render() {
   if (!state.user) { app.classList.remove('wide'); app.innerHTML = loginView(); return; }
   const sheetScroll = document.querySelector('.sheet')?.scrollTop || 0;
-  const main = { day: dayView, calendar: calendarView, plan: planView, plans: plansView }[state.view]();
-  app.classList.toggle('wide', state.view === 'plan');
+  const main = { day: dayView, calendar: monthView, plans: plansView }[state.view]();
+  app.classList.toggle('wide', state.view === 'calendar');
   app.innerHTML = `
     ${DEMO ? '<div class="banner">Demo mode: data is saved in this browser only. Add your Supabase settings to sync devices.</div>' : ''}
     <main class="view">${main}</main>
     <nav class="tabs"><div class="tabs-inner">
-      ${[['day', 'Tracker'], ['calendar', 'Calendar'], ['plan', 'Plan'], ['plans', 'Workouts']].map(([v, label]) =>
+      ${[['day', 'Tracker'], ['calendar', 'Calendar'], ['plans', 'Workouts']].map(([v, label]) =>
         `<button type="button" class="tab ${state.view === v ? 'active' : ''}" data-action="tab" data-view="${v}">${ICONS[v]}${label}</button>`).join('')}
     </div></nav>
     ${state.editing ? editorView() : state.menu ? dayMenuView() : state.picker ? pickerView() : ''}`;
@@ -853,37 +824,7 @@ function dayMenuView() {
     </div>`;
 }
 
-function calendarView() {
-  const m = state.month, today = todayDS();
-  const first = monthStart(m);
-  let cells = '';
-  for (const ds of monthGrid(m)) {
-    const cls = ['cal-day', `st-${dayStatus(ds)}`];
-    if (monthOf(ds) !== m) cls.push('other');
-    if (ds === today) cls.push('today');
-    if (ds === state.date) cls.push('selected');
-    cells += `<button type="button" class="${cls.join(' ')}" data-action="open-day" data-date="${ds}" aria-label="${fmt(ds, { dateStyle: 'full' })}">
-      <span class="num">${parseDS(ds).getDate()}</span><span class="dot"></span></button>`;
-  }
-  return `
-    <header class="top">
-      <button type="button" class="icon-btn" data-action="shift-month" data-n="-1" aria-label="Previous month">‹</button>
-      <div class="title"><div class="big">${parseDS(first).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</div></div>
-      <button type="button" class="icon-btn" data-action="shift-month" data-n="1" aria-label="Next month">›</button>
-    </header>
-    <div class="cal"><div class="cal-grid">
-      ${DOW_LETTER.map(d => `<div class="cal-dow">${d}</div>`).join('')}${cells}
-    </div></div>
-    <div class="legend">
-      <span class="st-done"><span class="dot"></span>Done</span>
-      <span class="st-partial"><span class="dot"></span>Partly done</span>
-      <span class="st-missed"><span class="dot"></span>Missed</span>
-      <span class="st-planned"><span class="dot"></span>Planned</span>
-    </div>
-    ${monthOf(today) !== m ? '<div class="center" style="margin-top:10px"><button type="button" class="link-btn" data-action="this-month">Back to this month</button></div>' : ''}`;
-}
-
-/* Plan tab: a month at a glance, listing what's scheduled (or logged) on each day. */
+/* Calendar tab: a month at a glance, listing what's scheduled (or logged) on each day. */
 const PLAN_COLORS = ['#2f7fd8', '#e07b22', '#8a56d6', '#17998a', '#d2447a', '#5f8f1c', '#c0504a', '#2aa2c4', '#a67818', '#5866e0'];
 function planColor(planId) {
   const i = state.plans.findIndex(p => p.id === planId);
@@ -904,7 +845,7 @@ function dayLabels(ds) {
   }
   return labels;
 }
-function planView() {
+function monthView() {
   const m = state.month, today = todayDS();
   const counts = new Map();
   let cells = '';
