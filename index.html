@@ -232,8 +232,8 @@
   .sets-field { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .9rem; }
   .sets-field .input { width: 64px; text-align: center; padding-left: 6px; padding-right: 6px; }
   .single .ex-row { grid-template-columns: 112px 1fr; grid-template-areas: "name name" "sets det"; }
-  .seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-2); border-radius: 10px; padding: 3px; }
-  .seg label { text-align: center; padding: 8px 4px; border-radius: 8px; font-size: .9rem; font-weight: 600; color: var(--muted); }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--surface-2); border-radius: 10px; padding: 3px; }
+  .seg label { display: flex; align-items: center; justify-content: center; text-align: center; padding: 7px 3px; border-radius: 8px; font-size: .84rem; line-height: 1.15; font-weight: 600; color: var(--muted); }
   .seg input { position: absolute; opacity: 0; pointer-events: none; }
   .seg label:has(input:checked) { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
   .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
@@ -323,6 +323,7 @@ function scheduleHits(sc, ds) {
   if (sc.end_date && ds > sc.end_date) return false;
   switch (sc.repeat) {
     case 'none': return ds === sc.start_date;
+    case 'manual': return false;           // unscheduled: only added to days by hand
     case 'weekly': return sc.weekdays.includes(weekday(ds));
     case 'interval': return (dayNum(ds) - dayNum(sc.start_date)) % (sc.interval_days || 1) === 0;
     default: return false;
@@ -359,6 +360,7 @@ function scheduleText(p) {
   const short = s => fmt(s, { month: 'short', day: 'numeric' });
   const today = todayDS();
   let t;
+  if (p.repeat === 'manual') return 'Unscheduled · add it from the Tracker';
   if (p.repeat === 'none') return `One time · ${fmt(p.start_date, { weekday: 'short', month: 'short', day: 'numeric' })}`;
   if (p.repeat === 'weekly') {
     const days = WEEK_ORDER.filter(d => p.weekdays.includes(d));
@@ -370,7 +372,7 @@ function scheduleText(p) {
   if (p.end_date) t += ` · until ${short(p.end_date)}`;
   return t;
 }
-const isPast = p => p.repeat === 'none' ? p.start_date < todayDS() : !!p.end_date && p.end_date < todayDS();
+const isPast = p => p.repeat === 'manual' ? false : p.repeat === 'none' ? p.start_date < todayDS() : !!p.end_date && p.end_date < todayDS();
 const setsLabel = n => `${n} set${n === 1 ? '' : 's'}`;
 
 /* ───────────── Day model ─────────────
@@ -779,12 +781,14 @@ function pickerView() {
       : p.exercises.map(x => x.name).join(', ');
     return `<button type="button" class="menu-item" data-action="add-plan" data-id="${p.id}">${esc(p.title)}<span class="note">${esc(sub)}</span></button>`;
   };
-  const workouts = available.filter(p => p.kind !== 'single'), singles = available.filter(p => p.kind === 'single');
+  const unscheduled = available.filter(p => p.repeat === 'manual'), scheduled = available.filter(p => p.repeat !== 'manual');
+  const workouts = scheduled.filter(p => p.kind !== 'single'), singles = scheduled.filter(p => p.kind === 'single');
   return `
     <div class="sheet-backdrop" data-action="backdrop">
       <div class="sheet menu" role="dialog" aria-label="Add a workout to this day">
         <div class="menu-title">Add to ${fmt(ds, { weekday: 'long', month: 'short', day: 'numeric' })}</div>
         <div class="menu-sub">Adds it to this day only. Its regular schedule doesn't change.</div>
+        ${unscheduled.length ? `<div class="section-label" style="margin-top:8px">Unscheduled</div><div class="menu-group">${unscheduled.map(row).join('')}</div>` : ''}
         ${workouts.length ? `<div class="section-label" style="margin-top:8px">Workouts</div><div class="menu-group">${workouts.map(row).join('')}</div>` : ''}
         ${singles.length ? `<div class="section-label">Single exercises</div><div class="menu-group">${singles.map(row).join('')}</div>` : ''}
         ${!available.length ? `<div class="menu-sub">${state.plans.length ? 'Everything on your Workouts page is already on this day.' : 'You don\u2019t have any workouts yet.'}</div>` : ''}
@@ -893,7 +897,8 @@ function plansView() {
       <div class="s">${esc(scheduleText(p))} · ${esc(sub)}</div></button>`;
   };
   const active = state.plans.filter(p => !isPast(p)), past = state.plans.filter(isPast);
-  const workouts = active.filter(p => p.kind !== 'single'), singles = active.filter(p => p.kind === 'single');
+  const scheduled = active.filter(p => p.repeat !== 'manual'), unscheduled = active.filter(p => p.repeat === 'manual');
+  const workouts = scheduled.filter(p => p.kind !== 'single'), singles = scheduled.filter(p => p.kind === 'single');
   return `
     <h1 class="page">Workouts</h1>
     <div class="btn-row">
@@ -903,6 +908,7 @@ function plansView() {
     ${!active.length ? '<div class="empty">Nothing scheduled yet.<br>A workout is a group of exercises. An exercise can also be scheduled on its own.</div>' : ''}
     ${workouts.length ? `<div class="section-label">Workouts</div>${workouts.map(item).join('')}` : ''}
     ${singles.length ? `<div class="section-label">Single exercises</div>${singles.map(item).join('')}` : ''}
+    ${unscheduled.length ? `<div class="section-label">Unscheduled</div>${unscheduled.map(item).join('')}` : ''}
     ${past.length ? `<div class="section-label">Finished</div>${past.map(item).join('')}` : ''}
     <p class="hint center" style="margin-top:20px">Changes here apply to upcoming days. Days you've already started keep what you did.</p>
     <div class="account">${DEMO ? 'Demo mode' : `Signed in as ${esc(state.user.email)} · <button type="button" class="link-btn" data-action="sign-out">Sign out</button>`}</div>`;
@@ -927,15 +933,16 @@ function editorView() {
   const radio = (v, label) => `<label><input type="radio" name="repeat" value="${v}" ${e.repeat === v ? 'checked' : ''}>${label}</label>`;
   const schedule = kind === 'entry' ? '' : `
     <div class="field"><span class="field-label">Schedule</span>
-      <div class="seg">${radio('none', 'One day')}${radio('weekly', 'Weekly')}${radio('interval', 'Every N days')}</div></div>
+      <div class="seg">${radio('none', 'One day')}${radio('weekly', 'Weekly')}${radio('interval', 'Every N days')}${radio('manual', 'No schedule')}</div></div>
+    ${e.repeat === 'manual' ? `<div class="hint" style="margin:-8px 0 16px">It won't appear on any day by itself. Add it to a day from the Tracker with <b>+ Add a workout</b>.</div>` : ''}
     ${e.repeat === 'weekly' ? `<div class="field"><span class="field-label">On these days</span><div class="days">
       ${WEEK_ORDER.map(i => `<button type="button" class="day-chip ${e.weekdays.includes(i) ? 'on' : ''}" data-action="toggle-day" data-d="${i}" aria-pressed="${e.weekdays.includes(i)}">${DOW_SHORT[i]}</button>`).join('')}
       </div></div>` : ''}
     ${e.repeat === 'interval' ? `<div class="field"><label for="f-int">Repeat every</label>
       <div class="row"><input class="input" id="f-int" name="interval_days" type="number" inputmode="numeric" min="1" max="365" value="${e.interval_days || 2}"><span>days</span></div></div>` : ''}
-    <div class="field"><label for="f-start">${e.repeat === 'none' ? 'Date' : 'Starts'}</label>
-      <input class="input" id="f-start" name="start_date" type="date" value="${e.start_date}"></div>
-    ${e.repeat !== 'none' ? `<div class="field">
+    ${e.repeat !== 'manual' ? `<div class="field"><label for="f-start">${e.repeat === 'none' ? 'Date' : 'Starts'}</label>
+      <input class="input" id="f-start" name="start_date" type="date" value="${e.start_date}"></div>` : ''}
+    ${e.repeat !== 'none' && e.repeat !== 'manual' ? `<div class="field">
       <label class="inline"><input type="checkbox" name="has_end" ${e.has_end ? 'checked' : ''}> Ends on a date</label>
       ${e.has_end ? `<input class="input" style="margin-top:8px" name="end_date" type="date" value="${e.end_date || todayDS()}" aria-label="End date">` : ''}
     </div>` : ''}`;
@@ -1036,9 +1043,10 @@ async function saveEditor() {
   const exercises = e.exercises.map(x => ({ ...x, name: x.name.trim(), details: x.details.trim() })).filter(x => x.name);
   if (!exercises.length) return toast(e.kind === 'workout' ? 'Add at least one exercise.' : 'Give the exercise a name.');
   if (e.kind === 'entry') return saveEntryEditor(e, exercises[0]);
+  if (e.repeat === 'manual') e.start_date = e.start_date || todayDS();   // not used, but the database wants one
   if (!e.start_date) return toast('Pick a date.');
   if (e.repeat === 'weekly' && !e.weekdays.length) return toast('Pick at least one day of the week.');
-  const end = e.repeat !== 'none' && e.has_end ? e.end_date : null;
+  const end = e.repeat !== 'none' && e.repeat !== 'manual' && e.has_end ? e.end_date : null;
   if (end && end < e.start_date) return toast('The end date is before the start date.');
   const plan = {
     id: e.id, kind: e.kind,
